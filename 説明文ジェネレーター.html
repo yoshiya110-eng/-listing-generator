@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="説明文">
+<meta name="theme-color" content="#1F3864">
+<title>説明文ジェネレーター</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Meiryo UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; background: #f2f4f8; color: #222; }
+  header { background: #1F3864; color: #fff; padding: 14px 16px; position: sticky; top: 0; z-index: 5; }
+  header h1 { margin: 0; font-size: 18px; }
+  main { max-width: 720px; margin: 0 auto; padding: 12px 12px 80px; }
+  section { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  h2 { margin: 0 0 10px; font-size: 15px; color: #1F3864; }
+  label { display: block; font-size: 13px; color: #555; margin: 10px 0 4px; }
+  input, select, textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px; border: 1px solid #c9ced8; border-radius: 8px; background: #fffdf2; }
+  textarea { min-height: 64px; resize: vertical; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .hint { font-size: 12px; color: #888; margin-top: 2px; }
+  .seg { display: flex; gap: 8px; }
+  .seg button { flex: 1; padding: 12px; font: inherit; font-size: 15px; border: 1px solid #1F3864; background: #fff; color: #1F3864; border-radius: 8px; }
+  .seg button.on { background: #1F3864; color: #fff; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #eef6ea; border-radius: 8px; padding: 12px; margin: 0 0 10px; font: inherit; font-size: 14px; line-height: 1.55; }
+  .copy { width: 100%; padding: 14px; font: inherit; font-size: 16px; font-weight: bold; border: 0; border-radius: 8px; background: #2e7d32; color: #fff; }
+  .copy:active { opacity: .8; }
+  .reset { background: #fff; border: 1px solid #c9ced8; color: #555; border-radius: 8px; padding: 10px; font: inherit; width: 100%; margin-top: 4px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #222; color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: .92; }
+</style>
+</head>
+<body>
+<header><h1>説明文ジェネレーター</h1></header>
+<main>
+  <section>
+    <h2>① カテゴリ・出品先</h2>
+    <label>カテゴリ</label>
+    <select id="category"></select>
+  </section>
+
+  <section>
+    <h2>② サイズ</h2>
+    <div class="grid2">
+      <div><label>SIZE</label><input id="size" placeholder="例: S" autocapitalize="characters"></div>
+      <div><label>model cm（任意）</label><input id="model" inputmode="decimal" placeholder="例: 175"></div>
+    </div>
+    <div class="grid2" id="measures"></div>
+    <div class="hint">平置きで計測。空欄の項目は「-」と表示されます。</div>
+  </section>
+
+  <section>
+    <h2>③ 年代・状態・備考</h2>
+    <label>年代（日本語）</label>
+    <input id="eraJa" placeholder="例: 1999年〜2002年 ORIZZONTI 期（メンズ）">
+    <label>年代（English）</label>
+    <input id="eraEn" placeholder="例: 1999-2002 ORIZZONTI era (Men's)">
+    <div class="hint">English が空欄のときは日本語がそのまま入ります。</div>
+    <label>状態</label>
+    <select id="cond"></select>
+    <label>備考（日本語）</label>
+    <textarea id="noteJa" placeholder="例: Frontにfadeがあります。"></textarea>
+    <label>備考（English）</label>
+    <textarea id="noteEn" placeholder="例: There is fading on the front."></textarea>
+  </section>
+
+  <section>
+    <h2>④-1 メルカリ用（日本語）</h2>
+    <pre id="outJa"></pre>
+    <button type="button" class="copy" data-target="outJa">メルカリ用をコピー</button>
+  </section>
+
+  <section>
+    <h2>④-2 Vinted用（English）</h2>
+    <pre id="outEn"></pre>
+    <button type="button" class="copy" data-target="outEn">Vinted用をコピー</button>
+  </section>
+
+  <section>
+    <button type="button" class="reset" id="resetBtn">入力をクリア</button>
+  </section>
+</main>
+<div class="toast" id="toast">コピーしました</div>
+
+<script>
+// ===== 設定 =====
+const RESERVED_DAYS = 10;
+
+const MEASURES = {
+  "Tops":    { ja: ["肩幅","身幅","着丈","袖丈"],       en: ["shoulder","Chest","Body length","Sleeve length"] },
+  "Bottoms": { ja: ["ウエスト","股上","股下","裾幅"],   en: ["Waist","Front rise","Inseam","Hem width"] },
+  "小物":    { ja: ["縦","横","マチ","持ち手"],         en: ["Height","Width","Depth","Strap drop"] },
+  "靴":      { ja: ["全長","幅","ヒール高","筒丈"],     en: ["Length","Width","Heel height","Shaft height"] }
+};
+
+const CONDS = [
+  ["Mint Condition", "新品に近く、使用感がほとんどない状態", "Close to new with almost no signs of wear."],
+  ["Excellent Condition", "使用感がごくわずかで、非常に良好な状態", "Very slight signs of wear, in very good condition."],
+  ["Very Good Condition", "多少の使用感はあるが、全体的に良好な状態", "Some signs of wear, but in good condition overall."],
+  ["Good Condition", "一般的な使用感や軽微な傷・汚れがある状態", "Typical signs of wear, with minor scratches or stains."],
+  ["Fair Condition", "使用感や傷・汚れが目立つ状態", "Noticeable signs of wear, scratches or stains."],
+  ["Poor Condition", "強い使用感や目立つダメージがある状態", "Heavy signs of wear or noticeable damage."]
+];
+
+const NOTES = {
+  ja: {
+    reserved: "【ご購入前に必ずご確認ください】\n在庫・出張等の都合により、即購入ではなくReserved（取り置き）での対応とさせていただいております。Reservedから" + RESERVED_DAYS + "日後に出品者よりご連絡を差し上げ、ご連絡後にご購入いただく流れとなります。",
+    noReturn: "【返品・交換について】\nご購入後の返品・交換はお受けできません。ご購入までに、できる限り気になる点をすべてご質問ください。ご納得いただいた上でご購入くださいますようお願いいたします。",
+    foot: [
+      "・サイズは商品を平置きした状態で計測しております。",
+      "・手作業による採寸のため、実寸には多少の誤差が生じる場合がございます。",
+      "・掲載画像と実物では、モニターやディスプレイの設定、撮影時の照明などの影響により、色合いが異なって見える場合がございます。"
+    ]
+  },
+  en: {
+    reserved: "[Please read before purchasing]\nDue to stock and travel schedules, items are not available for immediate purchase. This item is handled as Reserved. The seller will contact you " + RESERVED_DAYS + " days after it is reserved, and you can proceed with the purchase after that.",
+    noReturn: "[No returns or exchanges]\nReturns and exchanges are not accepted after purchase. Please ask about anything that concerns you before you buy, so that everything is confirmed beforehand.",
+    foot: [
+      "・Measurements are taken with the item laid flat.",
+      "・As measurements are taken by hand, slight differences from the actual size may occur.",
+      "・Colors may look slightly different from the actual item due to monitor settings and lighting when photographed."
+    ]
+  }
+};
+
+// ===== UI =====
+const $ = (id) => document.getElementById(id);
+
+const cat = $("category");
+Object.keys(MEASURES).forEach(k => cat.add(new Option(k, k)));
+const cond = $("cond");
+CONDS.forEach(c => cond.add(new Option(c[0], c[0])));
+cond.value = "Good Condition";
+
+function buildMeasures() {
+  const m = MEASURES[cat.value];
+  const box = $("measures");
+  const old = Array.from(box.querySelectorAll("input")).map(i => i.value);
+  box.innerHTML = "";
+  for (let i = 0; i < 4; i++) {
+    const d = document.createElement("div");
+    d.innerHTML = '<label>' + m.ja[i] + ' / ' + m.en[i] + '</label><input inputmode="decimal" data-i="' + i + '" placeholder="cm">';
+    box.appendChild(d);
+    box.querySelectorAll("input")[i].value = old[i] || "";
+  }
+  box.querySelectorAll("input").forEach(el => el.addEventListener("input", render));
+}
+
+function fmt(v) { v = (v || "").trim(); return v === "" ? "-" : v + "cm"; }
+
+function build(lang) {
+  const m = MEASURES[cat.value];
+  const vals = Array.from($("measures").querySelectorAll("input")).map(i => fmt(i.value));
+  const n = NOTES[lang];
+  const model = $("model").value.trim();
+  const c = CONDS.find(x => x[0] === cond.value);
+  const parts = [n.reserved, n.noReturn];
+
+  const sizeLines = ["SIZE : " + $("size").value.trim()];
+  if (model) sizeLines.push("model " + model + "cm");
+  if (lang === "ja") sizeLines.push(m.ja.join(" / "));
+  sizeLines.push(m.en.join(" / "));
+  sizeLines.push(vals.join(" / "));
+  parts.push(sizeLines.join("\n"));
+
+  const era = lang === "ja" ? $("eraJa").value.trim() : ($("eraEn").value.trim() || $("eraJa").value.trim());
+  if (era) parts.push(era);
+
+  const condLine = lang === "ja" ? c[0] + "：" + c[1] : c[0] + ": " + c[2];
+  const note = lang === "ja" ? $("noteJa").value.trim() : $("noteEn").value.trim();
+  parts.push(note ? condLine + "\n" + note : condLine);
+
+  parts.push(n.foot.join("\n"));
+  return parts.join("\n\n");
+}
+
+function render() {
+  $("outJa").textContent = build("ja");
+  $("outEn").textContent = build("en");
+}
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 1400);
+}
+
+async function copyText(id) {
+  const text = $(id).textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+  toast("コピーしました");
+}
+
+cat.addEventListener("change", () => { buildMeasures(); render(); });
+["size","model","eraJa","eraEn","noteJa","noteEn"].forEach(id => $(id).addEventListener("input", render));
+cond.addEventListener("change", render);
+document.querySelectorAll(".copy").forEach(b => b.addEventListener("click", () => copyText(b.dataset.target)));
+$("resetBtn").addEventListener("click", () => {
+  ["size","model","eraJa","eraEn","noteJa","noteEn"].forEach(id => $(id).value = "");
+  $("measures").querySelectorAll("input").forEach(i => i.value = "");
+  cond.value = "Good Condition";
+  render();
+});
+
+buildMeasures();
+render();
+</script>
+</body>
+</html>
